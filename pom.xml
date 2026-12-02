@@ -4,18 +4,18 @@
   <parent>
     <groupId>org.nuxeo</groupId>
     <artifactId>nuxeo-parent</artifactId>
-    <version>2025.29</version>
+    <version>2027.0.237</version>
   </parent>
 
   <groupId>org.nuxeo.compound.documents</groupId>
   <artifactId>nuxeo-compound-documents-parent</artifactId>
   <name>Nuxeo Compound Documents Parent</name>
-  <version>2025.1-SNAPSHOT</version>
+  <version>2027.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <description>Nuxeo Compound Documents allow binding several documents as parts of one complex document.</description>
 
   <properties>
-    <frontend-plugin.node.version>v18.20.8</frontend-plugin.node.version>
+    <frontend-plugin.node.version>v24.11.1</frontend-plugin.node.version>
     <frontend-plugin.node.download.root/>
     <frontend-plugin.node.server.id/>
     <frontend-plugin.node.npm.userconfig>${env.HOME}/.npmrc</frontend-plugin.node.npm.userconfig>
@@ -84,7 +84,7 @@
           <groupId>com.diffplug.spotless</groupId>
           <artifactId>spotless-maven-plugin</artifactId>
           <configuration combine.children="append">
-            <ratchetFrom>origin/2025</ratchetFrom>
+            <ratchetFrom>origin/2027</ratchetFrom>
           </configuration>
         </plugin>
         <plugin>

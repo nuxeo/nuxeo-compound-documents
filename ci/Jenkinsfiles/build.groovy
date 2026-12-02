@@ -17,7 +17,7 @@
 *     Thomas Fowley
 *     Kevin Leturc <kevin.leturc@hyland.com>
 */
-library identifier: "platform-ci-shared-library@v0.0.78"
+library identifier: "platform-ci-shared-library@v0.0.85"
 
 String getWebUIVersion() {
   dir('nuxeo-compound-documents-web') {
@@ -40,7 +40,6 @@ Closure buildUnitTestStage(env) {
             try {
               sh """
                 cat ci/mvn/nuxeo-test-${env}.properties \
-                  ci/mvn/nuxeo-test-opensearch.properties \
                 | envsubst > /root/nuxeo-test-${env}.properties
               """
               retry(3) {
@@ -64,7 +63,7 @@ Closure buildUnitTestStage(env) {
 
 pipeline {
   agent {
-    label 'jenkins-nuxeo-package-lts-2025'
+    label 'jenkins-nuxeo-package-lts-2027'
   }
   options {
     buildDiscarder(logRotator(daysToKeepStr: '60', numToKeepStr: '60', artifactNumToKeepStr: '5'))
@@ -139,7 +138,7 @@ pipeline {
                     ----------------------------------------
                     Check formatting
                     ----------------------------------------"""
-                    sh "git fetch origin 2025:origin/2025"
+                    sh "git fetch origin 2027:origin/2027"
                     sh "mvn ${MAVEN_CLI_ARGS} -Dcustom.environment=spotless spotless:check"
                   }
                 }
@@ -212,7 +211,9 @@ pipeline {
             def clidSecret = env.NUXEO_VERSION.matches("^\\d+\\.\\d+(-SNAPSHOT|\\.\\d+)\$") ? 'instance-clid-preprod' : 'instance-clid'
             def clid = nxK8s.getSecretData(namespace: 'platform', name: clidSecret, key: 'instance\\.clid')
             def connectUrl = clidSecret.contains('preprod') ? CONNECT_PREPROD_SITE_URL : CONNECT_PROD_SITE_URL
-            def nuxeoWebUIVersion = getWebUIVersion()
+            // TODO the pre-prod Web UI package is 2027.1.0-alpha.001 while the npm version is 2027.1.0-alpha.1,
+            // use the npm version again once a Web UI 2027 release is available
+            def nuxeoWebUIVersion = '2027.1.0-alpha.001'
             def nuxeoWebUIPackage = "nuxeo-web-ui-${nuxeoWebUIVersion}"
 
             nxWithGitHubStatus(context: 'docker/build') {
