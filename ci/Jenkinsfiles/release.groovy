@@ -19,17 +19,17 @@
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-library identifier: "platform-ci-shared-library@v0.0.78"
+library identifier: "platform-ci-shared-library@v0.0.85"
 
 pipeline {
   agent {
-    label 'jenkins-nuxeo-package-lts-2025'
+    label 'jenkins-nuxeo-package-lts-2027'
   }
   environment {
     BRANCH_NAME = "${params.BRANCH}"
     BUILD_VERSION = "${params.BUILD_VERSION}"
     JIRA_PROJECT = 'NXCON'
-    JIRA_MOVING_VERSION = 'compound-2025.x'
+    JIRA_MOVING_VERSION = 'compound-2027.x'
     JIRA_RELEASED_VERSION = "compound-${VERSION}"
     VERSION = "${nxUtils.getMajorDotMinorVersion(version: env.BUILD_VERSION)}"
   }

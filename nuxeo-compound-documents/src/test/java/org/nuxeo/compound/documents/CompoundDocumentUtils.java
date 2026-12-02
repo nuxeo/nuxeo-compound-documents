@@ -50,6 +50,17 @@ public final class CompoundDocumentUtils {
         return getArchive("test.zip", sources);
     }
 
+    /**
+     * @param filename the blob filename, may be {@code null} or have no {@code .zip} extension
+     * @param mimeType the blob mime type, may be {@code null}
+     */
+    protected static Blob getTestArchive(String filename, String mimeType) throws IOException {
+        Blob blob = getTestArchive();
+        blob.setFilename(filename);
+        blob.setMimeType(mimeType);
+        return blob;
+    }
+
     protected static Blob getNestedTestArchives() throws IOException {
         File source = getTestArchive().getFile();
         return getArchive("nest.zip", source);

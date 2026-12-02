@@ -16,12 +16,14 @@
  */
 package org.nuxeo.compound.documents;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.nuxeo.compound.documents.CompoundDocumentUtils.COMPOUND_DOCTYPE;
+import static org.nuxeo.compound.documents.CompoundDocumentUtils.COMPOUND_FOLDER_DOCTYPE;
 import static org.nuxeo.compound.documents.CompoundDocumentUtils.assertCompoundDocument;
 import static org.nuxeo.compound.documents.CompoundDocumentUtils.getBadArchive;
 import static org.nuxeo.compound.documents.CompoundDocumentUtils.getNestedTestArchives;
@@ -30,8 +32,17 @@ import static org.nuxeo.compound.documents.CompoundDocumentUtils.getTestArchive;
 import static org.nuxeo.compound.documents.constants.CompoundDocumentConstants.COMPOUND_DOCTYPE_DETECTION_OPERATION;
 import static org.nuxeo.compound.documents.constants.CompoundDocumentConstants.COMPOUND_FOLDER_DOCTYPE_DETECTION_OPERATION;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
+import java.util.zip.ZipOutputStream;
 
 import jakarta.inject.Inject;
 
@@ -40,15 +51,19 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.nuxeo.ecm.automation.OperationException;
 import org.nuxeo.ecm.core.api.Blob;
+import org.nuxeo.ecm.core.api.Blobs;
 import org.nuxeo.ecm.core.api.CoreSession;
 import org.nuxeo.ecm.core.api.DocumentModel;
 import org.nuxeo.ecm.core.api.NuxeoException;
 import org.nuxeo.ecm.core.api.PathRef;
+import org.nuxeo.ecm.core.api.impl.blob.ByteArrayBlob;
 import org.nuxeo.ecm.core.api.thumbnail.ThumbnailService;
+import org.nuxeo.ecm.core.schema.SchemaManager;
 import org.nuxeo.ecm.core.test.annotations.Granularity;
 import org.nuxeo.ecm.core.test.annotations.RepositoryConfig;
 import org.nuxeo.ecm.platform.filemanager.api.FileImporterContext;
 import org.nuxeo.ecm.platform.filemanager.api.FileManager;
+import org.nuxeo.runtime.api.Framework;
 import org.nuxeo.runtime.test.runner.Deploy;
 import org.nuxeo.runtime.test.runner.Features;
 import org.nuxeo.runtime.test.runner.FeaturesRunner;
@@ -80,6 +95,202 @@ public class TestCompoundDocumentImporter {
         DocumentModel doc = fileManager.createOrUpdateDocument(context);
 
         assertCompoundDocument(doc);
+    }
+
+    @Test
+    public void testCreateCompoundDocumentWithoutZipExtension() throws IOException {
+        Blob blob = getTestArchive("test", null);
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertCompoundDocument(doc);
+    }
+
+    @Test
+    public void testCreateCompoundDocumentAsOctetStream() throws IOException {
+        Blob blob = getTestArchive("test", "application/octet-stream");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertCompoundDocument(doc);
+    }
+
+    @Test
+    public void testCreateCompoundDocumentFromBigArchiveAsOctetStream() throws IOException {
+        // bigger than the size limit up to which the mimetype registry scans the content
+        File zip = Framework.createTempFile("big", ".zip");
+        byte[] content = new byte[11 * 1024 * 1024];
+        new Random(42).nextBytes(content);
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
+            out.putNextEntry(new ZipEntry("big.bin"));
+            out.write(content);
+            out.closeEntry();
+        }
+        Blob blob = Blobs.createBlob(zip, "application/octet-stream", null, "big");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals(COMPOUND_DOCTYPE, doc.getType());
+        assertNotNull(session.getDocument(new PathRef(doc.getPathAsString() + "/big.bin")));
+    }
+
+    @Test
+    public void testOctetStreamZipBasedFormatIsNotCompound() throws IOException {
+        // a docx is a zip, it must be kept as a file
+        Blob blob = getTestArchive("report.docx", "application/octet-stream");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("File", doc.getType());
+    }
+
+    @Test
+    public void testBigOctetStreamZipBasedFormatWithoutExtensionIsNotCompound() throws IOException {
+        // bigger than the mimetype registry scan limit and without extension, only the content tells it is a docx
+        File zip = Framework.createTempFile("big-docx", ".zip");
+        byte[] content = new byte[11 * 1024 * 1024];
+        new Random(42).nextBytes(content);
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
+            out.putNextEntry(new ZipEntry("[Content_Types].xml"));
+            out.write("<Types/>".getBytes(UTF_8));
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry("word/document.xml"));
+            out.write(content);
+            out.closeEntry();
+        }
+        Blob blob = Blobs.createBlob(zip, "application/octet-stream", null, "report");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("File", doc.getType());
+    }
+
+    @Test
+    public void testOctetStreamZipWithPlainMimetypeEntryIsCompound() throws IOException {
+        // an entry named mimetype is not enough to tell a document format, its content is checked
+        Blob blob = createOctetStreamZip("report", "mimetype", "text/plain");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals(COMPOUND_DOCTYPE, doc.getType());
+    }
+
+    @Test
+    public void testOctetStreamOdfWithoutExtensionIsNotCompound() throws IOException {
+        Blob blob = createOctetStreamZip("report", "mimetype", "application/vnd.oasis.opendocument.text");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("File", doc.getType());
+    }
+
+    @Test
+    public void testOctetStreamZipBasedFormatWithLateContentTypesEntryIsNotCompound() throws IOException {
+        // [Content_Types].xml is not required to be among the first entries of an OOXML package
+        Map<String, String> entries = new LinkedHashMap<>();
+        for (int i = 0; i < 8; i++) {
+            entries.put("word/part" + i + ".xml", "<p/>");
+        }
+        entries.put("[Content_Types].xml", "<Types/>");
+        Blob blob = createOctetStreamZip("report", entries);
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("File", doc.getType());
+    }
+
+    @Test
+    public void testBlobWithoutFileKeepsZipBasedFormatAsFile() throws IOException {
+        // [Content_Types].xml is the last entry of a zip that is not backed by a file
+        Map<String, String> entries = new LinkedHashMap<>();
+        for (int i = 0; i < 8; i++) {
+            entries.put("word/part" + i + ".xml", "<p/>");
+        }
+        entries.put("[Content_Types].xml", "<Types/>");
+        Blob blob = withoutFile(createOctetStreamZip("report", entries));
+        assertNull(blob.getFile());
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("File", doc.getType());
+    }
+
+    @Test
+    public void testBlobWithoutFileWithOdfMimetypeEntryIsNotCompound() throws IOException {
+        Blob blob = withoutFile(createOctetStreamZip("report", "mimetype", "application/vnd.oasis.opendocument.text"));
+        assertNull(blob.getFile());
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("File", doc.getType());
+    }
+
+    @Test
+    public void testBlobWithoutFileIsImportedAsCompoundDocument() throws IOException {
+        Blob blob = withoutFile(getTestArchive("test", "application/octet-stream"));
+        assertNull(blob.getFile());
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertCompoundDocument(doc);
+    }
+
+    /** Same content as the given blob, but not backed by a file. */
+    protected Blob withoutFile(Blob blob) throws IOException {
+        Blob copy = new ByteArrayBlob(blob.getByteArray(), blob.getMimeType());
+        copy.setFilename(blob.getFilename());
+        return copy;
+    }
+
+    protected Blob createOctetStreamZip(String filename, String firstEntryName, String firstEntryContent)
+            throws IOException {
+        Map<String, String> entries = new LinkedHashMap<>();
+        entries.put(firstEntryName, firstEntryContent);
+        entries.put("a.txt", "a");
+        return createOctetStreamZip(filename, entries);
+    }
+
+    protected Blob createOctetStreamZip(String filename, Map<String, String> entries) throws IOException {
+        File zip = Framework.createTempFile("entries", ".zip");
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
+            for (Map.Entry<String, String> entry : entries.entrySet()) {
+                out.putNextEntry(new ZipEntry(entry.getKey()));
+                out.write(entry.getValue().getBytes(UTF_8));
+                out.closeEntry();
+            }
+        }
+        return Blobs.createBlob(zip, "application/octet-stream", null, filename);
+    }
+
+    @Test
+    public void testOctetStreamThatIsNotAnArchiveIsNotCompound() throws IOException {
+        Blob blob = Blobs.createBlob("not an archive", "application/octet-stream", null, "data.bin");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("File", doc.getType());
+    }
+
+    @Test
+    public void testCompoundDocumentTypesDeclareAllowedSubtypes() {
+        SchemaManager schemaManager = Framework.getService(SchemaManager.class);
+        for (String type : List.of(COMPOUND_DOCTYPE, COMPOUND_FOLDER_DOCTYPE)) {
+            Collection<String> subtypes = schemaManager.getAllowedSubTypes(type);
+            assertTrue(type + " should allow " + COMPOUND_FOLDER_DOCTYPE, subtypes.contains(COMPOUND_FOLDER_DOCTYPE));
+            assertTrue(type + " should allow File", subtypes.contains("File"));
+        }
     }
 
     @Test
