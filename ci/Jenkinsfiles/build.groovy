@@ -19,6 +19,7 @@
 */
 library identifier: "platform-ci-shared-library@v0.0.85"
 
+// not used while the Web UI package version is pinned below, to use again once a Web UI 2027 release is available
 String getWebUIVersion() {
   dir('nuxeo-compound-documents-web') {
     return sh(
