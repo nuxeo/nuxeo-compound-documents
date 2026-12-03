@@ -283,6 +283,64 @@ public class TestCompoundDocumentImporter {
         assertEquals("File", doc.getType());
     }
 
+    // usdz, kmz... are zips too, only blobs without extension or with a zip one are imported as compound documents
+
+    @Test
+    public void testOctetStreamUsdzIsNotCompound() throws IOException {
+        assertOctetStreamZipIsFile("model.usdz");
+    }
+
+    @Test
+    public void testOctetStreamKmzIsNotCompound() throws IOException {
+        assertOctetStreamZipIsFile("map.kmz");
+    }
+
+    @Test
+    public void testOctetStreamZipWithUnknownExtensionIsNotCompound() throws IOException {
+        assertOctetStreamZipIsFile("data.bin");
+    }
+
+    protected void assertOctetStreamZipIsFile(String filename) throws IOException {
+        Blob blob = getTestArchive(filename, "application/octet-stream");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("File", doc.getType());
+    }
+
+    @Test
+    public void testOctetStreamZipWithZipExtensionIsCompound() throws IOException {
+        Blob blob = getTestArchive("archive.ZIP", "application/octet-stream");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertCompoundDocument(doc);
+    }
+
+    @Test
+    @Deploy("org.nuxeo.compound.documents:custom-importer-contrib.xml")
+    public void testNextImporterHandlesOctetStreamThatIsNotAnArchive() throws IOException {
+        Blob blob = Blobs.createBlob("not an archive", "application/octet-stream", null, "data.bin");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertEquals("Note", doc.getType());
+    }
+
+    @Test
+    @Deploy("org.nuxeo.compound.documents:custom-importer-contrib.xml")
+    public void testOctetStreamArchiveIsStillCompoundWithNextImporterDeployed() throws IOException {
+        Blob blob = getTestArchive("test", "application/octet-stream");
+        FileImporterContext context = FileImporterContext.builder(session, blob, "/").build();
+
+        DocumentModel doc = fileManager.createOrUpdateDocument(context);
+
+        assertCompoundDocument(doc);
+    }
+
     @Test
     public void testCompoundDocumentTypesDeclareAllowedSubtypes() {
         SchemaManager schemaManager = Framework.getService(SchemaManager.class);

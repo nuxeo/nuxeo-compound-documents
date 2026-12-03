@@ -30,7 +30,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
+import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.nuxeo.compound.documents.service.CompoundDocumentService;
 import org.nuxeo.ecm.core.api.Blob;
 import org.nuxeo.ecm.core.api.DocumentModel;
@@ -43,6 +46,8 @@ import org.nuxeo.runtime.api.Framework;
 public class CompoundDocumentArchiveImporter extends DefaultFileImporter {
 
     private static final long serialVersionUID = 1L;
+
+    private static final Logger log = LogManager.getLogger(CompoundDocumentArchiveImporter.class);
 
     private static final String ZIP_MIMETYPE = "application/zip";
 
@@ -70,21 +75,27 @@ public class CompoundDocumentArchiveImporter extends DefaultFileImporter {
     @Override
     public DocumentModel createOrUpdate(FileImporterContext context) throws IOException {
         // the importer is also registered for application/octet-stream as the declared type is not sniffed, so make
-        // sure the blob really is an archive and let the default importer handle anything else
-        if (!isZip(context.getBlob())) {
-            return super.createOrUpdate(context);
+        // sure the blob really is an archive and let the next importers handle anything else
+        if (!isImportableArchive(context.getBlob())) {
+            return null;
         }
         return Framework.getService(CompoundDocumentService.class)
                         .createCompoundDocument(context.getSession(), context.getParentPath(), context.getBlob());
     }
 
     /**
-     * Checks the content has a zip signature (the MimetypeRegistry does not scan big blobs) and is not a more specific
-     * zip based format, such as docx or idml.
+     * Checks the blob is a zip to import as a compound document: declared as such, or, for any other type, without an
+     * extension or with a zip one, having a zip signature (the MimetypeRegistry does not scan big blobs) and not being
+     * a more specific zip based format, such as docx or idml.
      */
-    protected boolean isZip(Blob blob) throws IOException {
+    protected boolean isImportableArchive(Blob blob) throws IOException {
         if (ZIP_MIMETYPE.equals(blob.getMimeType())) {
+            // an explicit zip declaration is honored, as it was before the importer handled octet-stream
             return true;
+        }
+        if (!hasNoExtensionOrZipExtension(blob.getFilename())) {
+            // other extensions, such as jar, usdz or kmz, are zip based formats that are not compound documents
+            return false;
         }
         try (InputStream is = blob.getStream()) {
             byte[] header = is.readNBytes(ZIP_SIGNATURE_LENGTH);
@@ -101,9 +112,14 @@ public class CompoundDocumentArchiveImporter extends DefaultFileImporter {
                 return false;
             }
         } catch (Exception e) { // NOSONAR the specific type is unknown, the content is a zip
-            // check the content below
+            log.debug("Could not detect the mimetype of blob: {}, checking its content", blob.getFilename(), e);
         }
         return !hasDocumentFormatEntry(blob);
+    }
+
+    protected boolean hasNoExtensionOrZipExtension(String filename) {
+        String extension = FilenameUtils.getExtension(StringUtils.defaultString(filename));
+        return extension.isEmpty() || "zip".equalsIgnoreCase(extension);
     }
 
     /**
@@ -117,7 +133,9 @@ public class CompoundDocumentArchiveImporter extends DefaultFileImporter {
                 return hasDocumentFormatEntry(file);
             }
             // not backed by a file: spool it to a temporary one, as looking the entries up in the central directory
-            // does not decompress anything, unlike reading the zip as a stream
+            // does not decompress anything, unlike reading the zip as a stream. This only happens for blobs that
+            // already look like a zip, and there is no size cap as there is no right answer above it: a docx would be
+            // imported as a compound document, or a real zip as a file
             File tmpFile = Framework.createTempFile("compound-document-check", ".zip");
             try {
                 try (InputStream is = blob.getStream()) {
