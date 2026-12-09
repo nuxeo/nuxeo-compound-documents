@@ -133,10 +133,8 @@ pipeline {
 //          stages['Frontend'] = {
 //            container('maven') {
 //              nxWithGitHubStatus(context: 'utests/frontend') {
-//                withCredentials([usernamePassword(credentialsId: 'saucelabs-credentials', passwordVariable: 'SAUCE_ACCESS_KEY', usernameVariable: 'SAUCE_USERNAME')]) {
-//                  dir('nuxeo-compound-documents-web') {
-//                    sh 'npm run test'
-//                  }
+//                dir('nuxeo-compound-documents-web') {
+//                  sh 'npm run test'
 //                }
 //              }
 //            }
